@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { CheckCircle2, ShieldCheck, Star, Sparkles } from "lucide-react";
 import { loadPricingConfig } from "@/lib/pricing-config-store";
-import { describePromoWindow, effectiveRates } from "@/lib/pricing-config";
+import { describePromoWindow, priceList } from "@/lib/pricing-config";
 import { naira } from "@/lib/format-money";
 
 /**
@@ -16,10 +16,12 @@ import { naira } from "@/lib/format-money";
  */
 export async function Pricing() {
   const { config } = await loadPricingConfig();
-  const rates = effectiveRates(config);
-  const { hours3, halfDay, fullDay, extraHour } = rates.packages;
-  const promo = rates.active;
-  const was = rates.standard;
+  const rates = priceList(config);
+  const promo = rates.promoActive;
+  // The headline is whichever package the owner has made the entry point, and
+  // the rest of the ladder is listed under it — however many there are.
+  const [entry, ...rest] = rates.tiers;
+  const extraHour = rates.extraHour;
 
   return (
     <section id="pricing" className="bg-ivory py-20 md:py-28" aria-labelledby="pricing-heading">
@@ -43,7 +45,7 @@ export async function Pricing() {
               <div className="relative">
                 {promo ? (
                   <div className="inline-flex items-center gap-2 rounded-full bg-gold px-3 py-1 text-[11px] font-bold uppercase tracking-[0.16em] text-royal-deep">
-                    <Sparkles className="h-3 w-3" aria-hidden="true" /> {rates.name}
+                    <Sparkles className="h-3 w-3" aria-hidden="true" /> {rates.promoName}
                   </div>
                 ) : (
                   <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-gold-soft">
@@ -52,18 +54,20 @@ export async function Pricing() {
                 )}
                 <div className="mt-8 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <span className="font-display text-5xl leading-none text-white md:text-6xl">
-                    {naira(hours3)}
+                    {entry ? naira(entry.price) : "On request"}
                   </span>
-                  {promo && hours3 < was.hours3 && (
+                  {entry?.onPromo && (
                     <span className="font-display text-2xl leading-none text-white/40 line-through">
-                      {naira(was.hours3)}
+                      {naira(entry.standardPrice)}
                     </span>
                   )}
                   <span className="text-sm font-medium text-gold/80">(exclusive of VAT)</span>
                 </div>
-                <p className="mt-2 text-sm text-white/70">
-                  for up to 3 hours of dedicated venue time
-                </p>
+                {entry && (
+                  <p className="mt-2 text-sm text-white/70">
+                    for up to {entry.hours} hours of dedicated venue time
+                  </p>
+                )}
                 {promo && (
                   <p className="mt-3 inline-flex items-center rounded-lg border border-gold/30 bg-gold/10 px-3 py-1.5 text-[11px] leading-relaxed text-gold-soft">
                     {[config.promo.blurb, describePromoWindow(config.promo)]
@@ -71,35 +75,54 @@ export async function Pricing() {
                       .join(" · ") || "Limited-time rate"}
                   </p>
                 )}
-                <div className="mt-10 h-px w-full bg-white/10" />
-                <div className="mt-6 flex items-center justify-between">
-                  <div>
-                    <div className="text-xs uppercase tracking-[0.16em] text-white/50">
-                      Extra hour
-                    </div>
-                    <div className="mt-1 font-display text-2xl text-gold">
-                      {naira(extraHour)}{" "}
-                      {promo && extraHour < was.extraHour && (
-                        <span className="text-base font-normal text-white/40 line-through">
-                          {naira(was.extraHour)}
-                        </span>
-                      )}{" "}
-                      <span className="text-sm font-normal text-gold/70">(excl. VAT)</span>
-                    </div>
+
+                {/* The rest of the ladder. However many packages the owner
+                    publishes, each is listed with its own price. */}
+                {rest.length > 0 && (
+                  <>
+                    <div className="mt-10 h-px w-full bg-white/10" />
+                    <dl className="mt-6 space-y-2.5">
+                      {rest.map((tier) => (
+                        <div
+                          key={tier.hours}
+                          className="flex items-baseline justify-between gap-4"
+                        >
+                          <dt className="text-sm text-white/70">{tier.label}</dt>
+                          <dd className="flex shrink-0 items-baseline gap-2 tabular-nums">
+                            {tier.onPromo && (
+                              <span className="text-xs text-white/40 line-through">
+                                {naira(tier.standardPrice)}
+                              </span>
+                            )}
+                            <span className="text-sm font-medium text-white">
+                              {naira(tier.price)}
+                            </span>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </>
+                )}
+
+                <div className="mt-8 h-px w-full bg-white/10" />
+                <div className="mt-6">
+                  <div className="text-xs uppercase tracking-[0.16em] text-white/50">
+                    Each extra hour
                   </div>
-                  <div className="text-right">
-                    <div className="text-xs uppercase tracking-[0.16em] text-white/50">
-                      Half day / Full day
-                    </div>
-                    <div className="mt-1 text-sm text-white/80">
-                      {naira(halfDay)} · {naira(fullDay)}
-                    </div>
-                    {promo && (halfDay < was.halfDay || fullDay < was.fullDay) && (
-                      <div className="text-xs text-white/40 line-through">
-                        {naira(was.halfDay)} · {naira(was.fullDay)}
-                      </div>
+                  <div className="mt-1 flex flex-wrap items-baseline gap-2 font-display text-2xl text-gold">
+                    {extraHour.onPromo && (
+                      <span className="text-base font-normal text-white/40 line-through">
+                        {naira(extraHour.standardPrice)}
+                      </span>
                     )}
+                    {naira(extraHour.price)}
+                    <span className="text-sm font-normal text-gold/70">(excl. VAT)</span>
                   </div>
+                  {entry && rates.tiers.length > 0 && (
+                    <p className="mt-1 text-[11px] text-white/45">
+                      Beyond {rates.tiers[rates.tiers.length - 1].hours} hours.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>

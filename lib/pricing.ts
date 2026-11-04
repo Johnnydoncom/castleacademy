@@ -11,6 +11,7 @@ import { loadPricingConfig } from "./pricing-config-store";
 import {
   effectiveRates,
   lagosToday,
+  tierKey,
   type EffectiveRates,
   type PackageRates,
   type PricingConfig,
@@ -196,14 +197,37 @@ function weekdayOf(iso: string): number {
 function standardTier(
   hours: number,
   p: PackageRates
-): { price: number; label: string } {
-  if (hours <= 3) return { price: p.hours3, label: "3 Hours" };
-  if (hours <= 4) return { price: p.halfDay, label: "Half Day (4 Hours)" };
-  if (hours <= 8) return { price: p.fullDay, label: "Full Day (8 Hours)" };
-  const extra = Math.ceil(hours - 8);
+): {
+  price: number;
+  label: string;
+  /**
+   * Hours of the package that covers this session, or null when it runs past
+   * the longest one and is priced as that package plus extra hours. Callers
+   * that attach an alternative rate to a package — the Monday Special — key
+   * off this, and must not apply one when it is null: the rate would replace
+   * the base price and silently swallow the extra hours.
+   */
+  coveredBy: number | null;
+} {
+  // A session is charged at the SHORTEST package that covers it, which is what
+  // made "3 Hours" cover anything up to three hours before packages became a
+  // configurable ladder. `tiers` is active-only and already ascending.
+  const fit = p.tiers.find((t) => hours <= t.hours);
+  if (fit) return { price: fit.price, label: fit.label, coveredBy: fit.hours };
+
+  // Longer than anything on the list: the longest package plus extra hours.
+  const top = p.tiers[p.tiers.length - 1];
+  if (!top) {
+    // Unreachable — `normalisePricingConfig` guarantees an active package and
+    // the admin API refuses to store a ladder without one. Priced at nothing
+    // rather than crashing, so a booking can still be taken and corrected.
+    return { price: 0, label: "Quoted separately", coveredBy: null };
+  }
+  const extra = Math.ceil(hours - top.hours);
   return {
-    price: p.fullDay + extra * p.extraHour,
-    label: `Full Day + ${extra} Extra Hour${extra > 1 ? "s" : ""}`,
+    price: top.price + extra * p.extraHour,
+    label: `${top.label} + ${extra} Extra Hour${extra > 1 ? "s" : ""}`,
+    coveredBy: null,
   };
 }
 
@@ -245,14 +269,33 @@ function priceDay(
   // ── Monday Special ───────────────────────────────────────────────────────
   if (dow === 1 && cfg.mondaySpecial.enabled) {
     const ms = cfg.mondaySpecial;
-    if (hours <= 3) {
-      return cheaperOf(ms.hours3, "Monday Special", "3 Hours");
-    }
-    // The published line reads "Full Day: ₦160,000 – 10am To 3pm", so the rate
+
+    // Two independent Monday rates can apply: one attached to the package the
+    // session falls in, and one tied to an exact time window. They are gathered
+    // rather than checked in order, so whichever is cheaper wins no matter
+    // which was configured — the same rule used everywhere else here.
+    const candidates: number[] = [];
+
+    // Only when a package genuinely covers the session: on a longer booking the
+    // package rate would replace the base price and lose the extra hours with it.
+    const byPackage =
+      tier.coveredBy !== null ? (ms.tierPrices[tierKey(tier.coveredBy)] ?? 0) : 0;
+    if (byPackage > 0) candidates.push(byPackage);
+
+    // The published line reads "Full Day: ₦160,000 – 10am To 3pm", so this rate
     // is tied to that exact window rather than to any long Monday booking.
-    if (day.startTime === ms.windowStart && day.endTime === ms.windowEnd) {
-      // The line already shows the times, so don't repeat the window here.
-      return cheaperOf(ms.windowRate, "Monday Special", "Full Day");
+    if (
+      ms.windowRate > 0 &&
+      day.startTime === ms.windowStart &&
+      day.endTime === ms.windowEnd
+    ) {
+      candidates.push(ms.windowRate);
+    }
+
+    if (candidates.length > 0) {
+      // The line already shows the booked times, so it is labelled with the
+      // package it falls in rather than repeating the window.
+      return cheaperOf(Math.min(...candidates), "Monday Special", tier.label);
     }
   }
 

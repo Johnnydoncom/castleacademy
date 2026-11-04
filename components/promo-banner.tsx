@@ -18,19 +18,20 @@ export async function PromoBanner() {
 
   if (!rates.active) return null;
 
-  // Lead with the first tier the sale actually lowers, rather than listing all
-  // four in a one-line strip — and never name a tier whose price is unchanged.
-  // `rates.active` guarantees at least one of these matches.
-  const tiers = [
-    ["hours3", "3 hours"],
-    ["halfDay", "Half day"],
-    ["fullDay", "Full day"],
-    ["extraHour", "Extra hours"],
-  ] as const;
-  const lead = tiers.find(([key]) => rates.packages[key] < rates.standard[key])!;
-  const headline = `${lead[1]} from ${naira(rates.packages[lead[0]])} — was ${naira(
-    rates.standard[lead[0]]
-  )}`;
+  // Lead with the shortest package the sale actually lowers, rather than
+  // listing the whole ladder in a one-line strip — and never name a package
+  // whose price is unchanged. `rates.active` guarantees one of these matches.
+  const lead = rates.packages.tiers.find(
+    (tier, i) => tier.price < (rates.standard.tiers[i]?.price ?? tier.price)
+  );
+
+  const headline = lead
+    ? `${lead.label} from ${naira(lead.price)} — was ${naira(
+        rates.standard.tiers.find((t) => t.hours === lead.hours)!.price
+      )}`
+    : `Extra hours from ${naira(rates.packages.extraHour)} — was ${naira(
+        rates.standard.extraHour
+      )}`;
 
   return (
     <PromoStrip

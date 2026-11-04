@@ -60,12 +60,15 @@ const baseMetadata: Metadata = {
  */
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await loadPricingConfig();
-  // The rate in force today, so a link preview shared during a sale quotes the
-  // sale price and reverts on its own when the window closes.
+  // The rates in force today, so a link preview shared during a sale quotes the
+  // sale price and reverts on its own when the window closes. The copy reads
+  // "bookings from …", so it is the cheapest package on sale — whichever the
+  // owner has made that, rather than a particular duration.
   const { packages } = effectiveRates(config);
+  const from = packages.tiers[0]?.price;
   return {
     ...baseMetadata,
-    description: `${DESCRIPTION_PREFIX}${naira(packages.hours3)}.`,
+    description: from ? `${DESCRIPTION_PREFIX}${naira(from)}.` : `${DESCRIPTION_PREFIX}request.`,
   };
 }
 

@@ -59,7 +59,10 @@ check("Monday · line names the promo", mon.lines[0].label.includes("November Sa
 check("Monday · line does not claim Monday Special", mon.lines[0].label.includes("Monday Special"), false);
 
 // Now make the Monday Special the cheaper one.
-const cheapMon = normalisePricingConfig({ ...p, mondaySpecial: { ...p.mondaySpecial, hours3: 50_000 } });
+const cheapMon = normalisePricingConfig({
+  ...p,
+  mondaySpecial: { ...p.mondaySpecial, tierPrices: { "3": 50_000 } },
+});
 const mon2 = price(cheapMon, [day("2026-11-02")], "2026-11-15");
 check("Monday · cheaper Monday Special wins", mon2.baseSubtotal, 50_000);
 check("Monday · line names the special", mon2.lines[0].label.includes("Monday Special"), true);

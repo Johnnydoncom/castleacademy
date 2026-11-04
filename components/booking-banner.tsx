@@ -2,15 +2,18 @@ import Link from "next/link";
 import { ArrowRight, Calendar, CheckCircle2, ShieldCheck, Clock, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { loadPricingConfig } from "@/lib/pricing-config-store";
-import { effectiveRates } from "@/lib/pricing-config";
+import { priceList } from "@/lib/pricing-config";
 import { naira } from "@/lib/format-money";
 
 /** Rates read from `pricing_config` so this banner cannot advertise a stale price. */
 export async function BookingBanner() {
   const { config } = await loadPricingConfig();
-  const rates = effectiveRates(config);
-  const { hours3, extraHour } = rates.packages;
-  const promo = rates.active;
+  const rates = priceList(config);
+  const promo = rates.promoActive;
+  // The card has room for one headline figure, so it leads with the entry
+  // package — whichever the owner has made the shortest, not a fixed "3 hours".
+  const entry = rates.tiers[0];
+  const extraHour = rates.extraHour;
 
   return (
     <section id="book" className="bg-ivory py-20 md:py-28" aria-labelledby="booking-banner-heading">
@@ -88,7 +91,7 @@ export async function BookingBanner() {
                 <div className="text-xs uppercase tracking-widest text-gold font-semibold flex items-center gap-1.5">
                   {promo ? (
                     <>
-                      <Sparkles className="w-4 h-4" /> {rates.name}
+                      <Sparkles className="w-4 h-4" /> {rates.promoName}
                     </>
                   ) : (
                     <>
@@ -97,15 +100,21 @@ export async function BookingBanner() {
                   )}
                 </div>
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                  <span className="font-display text-4xl md:text-5xl text-white font-bold">{naira(hours3)}</span>
-                  {promo && hours3 < rates.standard.hours3 && (
+                  <span className="font-display text-4xl md:text-5xl text-white font-bold">
+                    {entry ? naira(entry.price) : "On request"}
+                  </span>
+                  {entry?.onPromo && (
                     <span className="font-display text-xl text-white/40 line-through">
-                      {naira(rates.standard.hours3)}
+                      {naira(entry.standardPrice)}
                     </span>
                   )}
                   <span className="text-xs text-gold/80">(excl. VAT)</span>
                 </div>
-                <p className="text-xs text-white/70">For up to 3 hours of dedicated venue time</p>
+                {entry && (
+                  <p className="text-xs text-white/70">
+                    For up to {entry.hours} hours of dedicated venue time
+                  </p>
+                )}
               </div>
 
               <div className="h-px bg-white/10" />
@@ -113,7 +122,14 @@ export async function BookingBanner() {
               <div className="space-y-3 text-xs text-white/80">
                 <div className="flex items-center justify-between">
                   <span className="text-white/60">Extra Hour</span>
-                  <span className="font-semibold text-gold">{naira(extraHour)} / hr</span>
+                  <span className="font-semibold text-gold">
+                    {extraHour.onPromo && (
+                      <span className="mr-1.5 font-normal text-white/40 line-through">
+                        {naira(extraHour.standardPrice)}
+                      </span>
+                    )}
+                    {naira(extraHour.price)} / hr
+                  </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-white/60">Capacity</span>

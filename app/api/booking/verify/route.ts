@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { bookings } from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { verifyTransaction } from "@/lib/nomba";
+import { onBookingPaid } from "@/lib/referrals";
 
 /**
  * POST /api/booking/verify
@@ -100,6 +101,7 @@ export async function POST(req: Request) {
         .where(eq(bookings.reference, ref));
 
       console.log(`[api/booking/verify] ✅ Booking ${ref} confirmed via active verify`);
+      await onBookingPaid(booking.id);
 
       return NextResponse.json({
         status: "confirmed",

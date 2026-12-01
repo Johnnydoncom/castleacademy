@@ -49,6 +49,7 @@ export async function GET() {
         invoice_subtotal: bookings.invoiceSubtotal,
         invoice_vat: bookings.invoiceVat,
         invoice_total: bookings.invoiceTotal,
+        wallet_applied: bookings.walletApplied,
         discount_applied: bookings.discountApplied,
         invoice_breakdown: bookings.invoiceBreakdown,
         checkout_link: bookings.checkoutLink,

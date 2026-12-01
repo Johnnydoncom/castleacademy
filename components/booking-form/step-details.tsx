@@ -23,6 +23,7 @@ export function StepDetails({
   customer,
   onAuthSuccess,
   onSignOut,
+  beforePolicy,
 }: {
   register: UseFormRegister<BookingValues>;
   errors: DetailErrors;
@@ -31,6 +32,8 @@ export function StepDetails({
   customer?: CustomerProfile | null;
   onAuthSuccess?: (profile: CustomerProfile) => void;
   onSignOut?: () => void;
+  /** Rendered between the contact fields and the policy — referral code / wallet. */
+  beforePolicy?: React.ReactNode;
 }) {
   return (
     <div className="space-y-6">
@@ -102,6 +105,8 @@ export function StepDetails({
           />
         </Field>
       </div>
+
+      {beforePolicy}
 
       <PolicyNotice
         checked={agreedToPolicy}

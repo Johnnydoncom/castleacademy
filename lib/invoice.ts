@@ -42,6 +42,8 @@ export interface InvoiceBooking {
   invoice_subtotal: number | null;
   invoice_vat: number | null;
   invoice_total: number | null;
+  /** ₦ paid from the customer's wallet; invoice_total minus this is what Nomba charges. */
+  wallet_applied?: number | null;
   invoice_breakdown: string | null;
   discount_applied: string | null;
   extras: string[] | null;
@@ -250,6 +252,7 @@ function paymentMethodLabel(s: string | null | undefined): string {
     manual: "Bank Transfer / Cash",
     nomba: "Online (Card / Bank)",
     card: "Card Payment",
+    wallet: "Castle Academy Wallet",
   };
   return map[s.toLowerCase()] || cap(s);
 }
@@ -456,7 +459,14 @@ function generateInvoice(
   totLine(`VAT (${vatRate}%)`, money(vat));
   hl(page, tLX, MR, cy - 8, C_LINE, 1);
   cy += 4;
-  totLine("Total Due", money(total), true);
+  const wallet = Math.max(0, Number(booking.wallet_applied ?? 0));
+  if (wallet > 0) {
+    totLine("Total (incl. VAT)", money(total));
+    totLine("Paid from wallet", `-${money(wallet)}`);
+    totLine("Balance Due", money(Math.max(0, total - wallet)), true);
+  } else {
+    totLine("Total Due", money(total), true);
+  }
 
   // ── Payment status badge ────────────────────────────────────────────────
   if (booking.payment_status === "paid") {
@@ -508,7 +518,14 @@ function generateReceipt(
     cy += 15;
   };
 
-  detailRow("Amount Paid:", money(total));
+  const walletPart = Math.max(0, Number(booking.wallet_applied ?? 0));
+  if (walletPart > 0) {
+    detailRow("Total (incl. VAT):", money(total));
+    detailRow("Paid from wallet:", money(walletPart));
+    detailRow("Paid online:", money(Math.max(0, total - walletPart)));
+  } else {
+    detailRow("Amount Paid:", money(total));
+  }
   detailRow("Payment Method:", paymentMethodLabel(booking.payment_method));
   detailRow("Payment Date:", booking.paid_at ? fmtDateTime(booking.paid_at) : "N/A");
   detailRow("Booking Reference:", booking.reference);

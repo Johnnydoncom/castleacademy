@@ -111,6 +111,13 @@ export const bookings = mysqlTable(
     rescheduleRequestedAt: datetime("reschedule_requested_at"),
     invoiceNumber: text("invoice_number"),
     quoteId: text("quote_id"),
+    // Referral programme. Both are additive and default to "no referral / no
+    // wallet", so rows written before the module existed read correctly.
+    // referral_code_id → referral_codes.id of the code/link the booking used.
+    referralCodeId: int("referral_code_id"),
+    // ₦ taken from the booker's wallet. invoice_total stays the full VAT-inclusive
+    // price; the amount actually charged through Nomba is invoice_total − this.
+    walletApplied: int("wallet_applied").notNull().default(0),
     createdAt: datetime("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     updatedAt: datetime("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   },
@@ -239,4 +246,63 @@ export const galleryItems = mysqlTable(
     updatedAt: datetime("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   },
   (t) => [index("idx_gallery_order").on(t.isPublished, t.sortOrder)]
+);
+
+// ── referral_codes ────────────────────────────────────────────────────────────
+// One per customer the admin has invited into the referral programme. A
+// customer without a row cannot refer anyone. `isActive = 0` revokes the code
+// AND its link immediately — for new bookings and for unpaid ones alike.
+// rewardType: "percent" → rewardValue % of the referred booking's pre-VAT
+// subtotal; "fixed" → rewardValue ₦ per paid booking.
+export const referralCodes = mysqlTable(
+  "referral_codes",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    customerId: int("customer_id").notNull().unique(),
+    code: varchar("code", { length: 32 }).notNull().unique(),
+    rewardType: varchar("reward_type", { length: 10 }).notNull().default("percent"),
+    rewardValue: decimal("reward_value", { precision: 12, scale: 2 }).notNull().default("0"),
+    isActive: tinyint("is_active").notNull().default(1),
+    createdBy: varchar("created_by", { length: 100 }),
+    createdAt: datetime("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: datetime("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => [index("idx_referral_codes_active").on(t.isActive)]
+);
+
+// ── wallet_transactions ───────────────────────────────────────────────────────
+// The wallet is a ledger: a customer's spendable balance is
+// SUM(amount) WHERE status = 'available'. Nothing is ever stored as a running
+// balance, so there is no number to drift out of sync.
+//   kind  referral_earning  +₦, booking_id = the referred booking.
+//                           'pending' until that event has happened.
+//         booking_debit     −₦, booking_id = the booking it paid towards.
+//                           'available' (i.e. counted) from the moment it is
+//                           held; 'void' if the booking lapses unpaid.
+//         admin_adjustment  ±₦, manual credit/debit with a reason.
+//   status pending | available | void
+// UNIQUE(kind, booking_id) is the idempotency guarantee: a booking can earn its
+// referrer at most once and debit its booker at most once, however many times
+// the Nomba webhook, the callback verify and the admin "mark paid" fire.
+// MySQL allows repeated NULLs in a unique index, so adjustments are unaffected.
+export const walletTransactions = mysqlTable(
+  "wallet_transactions",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    customerId: int("customer_id").notNull(),
+    kind: varchar("kind", { length: 30 }).notNull(),
+    amount: int("amount").notNull(),
+    status: varchar("status", { length: 20 }).notNull().default("available"),
+    bookingId: int("booking_id"),
+    referralCodeId: int("referral_code_id"),
+    description: varchar("description", { length: 255 }),
+    createdBy: varchar("created_by", { length: 100 }),
+    createdAt: datetime("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: datetime("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => [
+    index("idx_wallet_tx_customer").on(t.customerId, t.status),
+    index("idx_wallet_tx_code").on(t.referralCodeId),
+    unique("wallet_tx_kind_booking").on(t.kind, t.bookingId),
+  ]
 );

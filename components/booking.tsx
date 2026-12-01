@@ -31,6 +31,8 @@ import type { CustomerProfile } from "./booking-form/auth-prompt";
 import { QuotePanel } from "./booking-form/quote-panel";
 import { QuoteBar } from "./booking-form/quote-bar";
 import { Confirmation } from "./booking-form/confirmation";
+import { ReferralWallet } from "./booking-form/referral-wallet";
+import { clearStoredReferral, readStoredReferral } from "./referral-capture";
 import { useAvailability } from "./booking-form/use-availability";
 import { useQuote } from "./booking-form/use-quote";
 import type { View } from "./booking-form/types";
@@ -108,6 +110,15 @@ export function Booking() {
   });
 
   const [customer, setCustomer] = React.useState<CustomerProfile | null>(null);
+
+  // Referral code (prefilled from a remembered ?ref= link) and wallet opt-in.
+  // Kept outside the zod schema: both are optional and re-checked server-side.
+  const [referralCode, setReferralCode] = React.useState("");
+  const [useWallet, setUseWallet] = React.useState(false);
+  React.useEffect(() => {
+    const stored = readStoredReferral();
+    if (stored) setReferralCode(stored);
+  }, []);
 
   React.useEffect(() => {
     fetch("/api/customer/me")
@@ -351,7 +362,12 @@ export function Booking() {
 
     setView({ kind: "submitting" });
 
-    const payload = { ...values, quoteId: quote?.quoteId ?? null };
+    const payload = {
+      ...values,
+      quoteId: quote?.quoteId ?? null,
+      referralCode: referralCode.trim() || undefined,
+      useWallet: Boolean(customer) && useWallet,
+    };
 
     try {
       const res = await fetch("/api/book", {
@@ -388,11 +404,13 @@ export function Booking() {
 
       // Should be impossible — both sides price from the same cache key — but if
       // it ever happens, the charged amount is the one that's true.
-      if (quote && data.amount && data.amount !== quote.total) {
+      // `amount` is what is left after the wallet; `total` is the invoice price.
+      if (quote && data.total && data.total !== quote.total) {
         console.error(
-          `[Booking] Quoted ₦${quote.total} but charged ₦${data.amount}.`
+          `[Booking] Quoted ₦${quote.total} but invoiced ₦${data.total}.`
         );
       }
+      clearStoredReferral();
 
       toast.success("Space reserved!", {
         description: "Redirecting to your booking confirmation page...",
@@ -636,6 +654,16 @@ export function Booking() {
                       customer={customer}
                       onAuthSuccess={handleAuthSuccess}
                       onSignOut={handleSignOut}
+                      beforePolicy={
+                        <ReferralWallet
+                          signedIn={Boolean(customer)}
+                          total={quote?.total ?? null}
+                          referralCode={referralCode}
+                          onReferralCodeChange={setReferralCode}
+                          useWallet={useWallet}
+                          onUseWalletChange={setUseWallet}
+                        />
+                      }
                     />
                   )}
                 </div>

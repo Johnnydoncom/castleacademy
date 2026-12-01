@@ -5,6 +5,8 @@ import { eq, or, sql } from "drizzle-orm";
 import { verifyWebhookSignature, verifyTransaction } from "@/lib/nomba";
 import { generateBookingPdf, type InvoiceBooking } from "@/lib/invoice";
 import { CANCELLATION_HTML } from "@/lib/policy";
+import { onBookingPaid } from "@/lib/referrals";
+import { amountDue } from "@/lib/referral-rules";
 import nodemailer from "nodemailer";
 
 const VENUE_NAME = process.env.VENUE_NAME || "Castle Academy";
@@ -102,6 +104,7 @@ export async function POST(req: Request) {
         invoice_subtotal: bookings.invoiceSubtotal,
         invoice_vat: bookings.invoiceVat,
         invoice_total: bookings.invoiceTotal,
+        wallet_applied: bookings.walletApplied,
         discount_applied: bookings.discountApplied,
         invoice_breakdown: bookings.invoiceBreakdown,
         invoice_number: bookings.invoiceNumber,
@@ -133,6 +136,7 @@ export async function POST(req: Request) {
           invoice_subtotal: bookings.invoiceSubtotal,
           invoice_vat: bookings.invoiceVat,
           invoice_total: bookings.invoiceTotal,
+          wallet_applied: bookings.walletApplied,
           discount_applied: bookings.discountApplied,
           invoice_breakdown: bookings.invoiceBreakdown,
           invoice_number: bookings.invoiceNumber,
@@ -307,6 +311,10 @@ ${transactionId ? `<tr><td style='padding:5px 0;font-size:13px;color:#888;'>Nomb
 
     console.log(`[webhooks/nomba] ✅ Booking ${booking.reference} auto-confirmed (${verifiedPaymentMethod})`);
 
+    // Referral reward (pending until the event) + reinstating a lapsed wallet
+    // hold. Idempotent and never throws, so a duplicate webhook is harmless.
+    await onBookingPaid(booking.id);
+
     // 8. Send confirmation emails
     const transporter = createMailTransporter();
     if (transporter) {
@@ -316,8 +324,10 @@ ${transactionId ? `<tr><td style='padding:5px 0;font-size:13px;color:#888;'>Nomb
         String(booking.start_date) === String(booking.end_date)
           ? String(booking.start_date)
           : `${booking.start_date} → ${booking.end_date}`;
+      // What went through Nomba — the wallet part, if any, was paid separately.
+      const paidOnline = amountDue(booking.invoice_total, booking.wallet_applied);
       const amountStr = booking.invoice_total
-        ? `₦${Number(booking.invoice_total).toLocaleString()}`
+        ? `₦${paidOnline.toLocaleString()}${Number(booking.wallet_applied) > 0 ? ` (+ ₦${Number(booking.wallet_applied).toLocaleString()} from wallet)` : ""}`
         : null;
 
       // ── Customer Confirmation Email ───────────────────────────────────────
@@ -372,6 +382,7 @@ ${CANCELLATION_HTML}
           invoice_subtotal: booking.invoice_subtotal as number,
           invoice_vat: booking.invoice_vat as number,
           invoice_total: booking.invoice_total as number,
+          wallet_applied: Number(booking.wallet_applied ?? 0),
           discount_applied: booking.discount_applied as string | null,
           invoice_breakdown: booking.invoice_breakdown as string | null,
           status: "confirmed",

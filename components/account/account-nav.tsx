@@ -5,10 +5,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { CalendarDays, UserCircle, LogOut, Menu, X } from "lucide-react";
+import { CalendarDays, UserCircle, LogOut, Menu, X, Wallet } from "lucide-react";
 
 const links = [
   { href: "/account", label: "My Bookings", icon: CalendarDays },
+  { href: "/account/wallet", label: "Wallet & Referrals", icon: Wallet },
   { href: "/account/profile", label: "Profile", icon: UserCircle },
 ];
 

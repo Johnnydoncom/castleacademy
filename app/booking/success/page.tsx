@@ -32,6 +32,10 @@ interface BookingStatus {
   status: string;
   paymentStatus: string;
   invoiceTotal: number | null;
+  /** ₦ paid from the customer's wallet (0 when none). */
+  walletApplied?: number;
+  /** invoiceTotal minus walletApplied — what Nomba charges. */
+  amountDue?: number;
   checkoutLink: string | null;
   paidAt: string | null;
 }
@@ -225,7 +229,7 @@ function BookingSuccessContent() {
               <div className="text-center md:text-left">
                 <p className="font-bold text-base">Complete Payment to Confirm Slot</p>
                 <p className="text-xs text-[#0d0d0d]/80 mt-0.5">
-                  Amount due: <strong>{formatAmount(booking.invoiceTotal) || "Total Inc. VAT"}</strong> · Soft-held for 6 hours
+                  Amount due: <strong>{formatAmount(booking.amountDue ?? booking.invoiceTotal) || "Total Inc. VAT"}</strong> · Soft-held for 6 hours
                 </p>
               </div>
               <a
@@ -234,7 +238,7 @@ function BookingSuccessContent() {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 bg-[#0d0d0d] text-white px-7 py-3 rounded-full text-sm font-semibold hover:bg-gray-800 transition-transform active:scale-95 shadow-md shrink-0"
               >
-                Pay {formatAmount(booking.invoiceTotal)} Now <ArrowRight className="w-4 h-4" />
+                Pay {formatAmount(booking.amountDue ?? booking.invoiceTotal)} Now <ArrowRight className="w-4 h-4" />
               </a>
             </div>
           )}
@@ -298,6 +302,12 @@ function BookingSuccessContent() {
                   <CreditCard className="w-3.5 h-3.5 text-gray-400" /> Total Payable (inc. VAT)
                 </span>
                 <p className="font-bold text-lg text-emerald-700">{formatAmount(booking.invoiceTotal)}</p>
+                {Number(booking.walletApplied) > 0 && (
+                  <p className="text-xs text-gray-600">
+                    {formatAmount(booking.walletApplied!)} paid from your wallet ·{" "}
+                    {Number(booking.amountDue) > 0 ? <>{formatAmount(booking.amountDue!)} to pay</> : "nothing left to pay"}
+                  </p>
+                )}
               </div>
             )}
           </div>

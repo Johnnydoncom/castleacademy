@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -447,14 +448,18 @@ export function ReferrerDialog({
             <div className="space-y-1.5">
               <Label>Reward</Label>
               <div className="flex gap-2">
-                <select
+                <Select
                   value={d.rewardType}
-                  onChange={(e) => setD({ ...d, rewardType: e.target.value as RewardType })}
-                  className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+                  onValueChange={(v) => setD({ ...d, rewardType: v as RewardType })}
                 >
-                  <option value="percent">% of booking (before VAT)</option>
-                  <option value="fixed">Fixed ₦ per booking</option>
-                </select>
+                  <SelectTrigger className="flex-1" aria-label="Reward type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="percent">% of booking (before VAT)</SelectItem>
+                    <SelectItem value="fixed">Fixed ₦ per booking</SelectItem>
+                  </SelectContent>
+                </Select>
                 <Input
                   type="number"
                   min={0}
@@ -577,7 +582,7 @@ export function HistoryDialog({
           >
             <Input type="number" step="1" placeholder="± amount ₦" value={amount} onChange={(e) => setAmount(e.target.value)} />
             <Input placeholder="Reason (e.g. refund for cancelled booking CA-…)" value={reason} onChange={(e) => setReason(e.target.value)} />
-            <Button type="submit" size="sm" disabled={saving} className="h-10">
+            <Button type="submit" disabled={saving} className="h-12">
               Adjust
             </Button>
           </form>

@@ -58,7 +58,7 @@ interface LedgerRow {
   bookingName: string | null;
 }
 
-interface Draft {
+export interface Draft {
   customerId: number;
   name: string;
   code: string;
@@ -69,7 +69,7 @@ interface Draft {
 
 const naira = (n: number) => `${n < 0 ? "−" : ""}₦${Math.abs(Math.round(n)).toLocaleString("en-NG")}`;
 
-async function post(body: Record<string, unknown>) {
+export async function postReferralAction(body: Record<string, unknown>) {
   const res = await fetch("/api/admin/referrals", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -105,7 +105,7 @@ export function ReferralManager() {
   const run = async (body: Record<string, unknown>, success: string) => {
     setBusy(true);
     try {
-      await post(body);
+      await postReferralAction(body);
       toast.success(success);
       await load();
       return true;
@@ -400,7 +400,7 @@ function AddReferrer({ onPick }: { onPick: (d: Draft) => void }) {
 
 // ── Create / edit a referrer's code and reward ───────────────────────────────
 
-function ReferrerDialog({
+export function ReferrerDialog({
   draft,
   busy,
   onClose,
@@ -499,13 +499,14 @@ const KIND: Record<string, string> = {
   admin_adjustment: "Admin adjustment",
 };
 
-function HistoryDialog({
+export function HistoryDialog({
   referrer,
   canEdit,
   onClose,
   onChanged,
 }: {
-  referrer: Referrer | null;
+  /** Any customer — referrer or not; only the id and name are needed. */
+  referrer: { customerId: number; fullName: string } | null;
   canEdit: boolean;
   onClose: () => void;
   onChanged: () => void;
@@ -534,7 +535,7 @@ function HistoryDialog({
   const act = async (body: Record<string, unknown>, msg: string) => {
     setSaving(true);
     try {
-      await post(body);
+      await postReferralAction(body);
       toast.success(msg);
       await load();
       onChanged();

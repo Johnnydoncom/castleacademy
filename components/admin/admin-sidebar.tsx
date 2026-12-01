@@ -16,12 +16,14 @@ import {
   Tag,
   Images,
   Gift,
+  Contact,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const navItems = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, ownerOnly: false },
   { href: "/admin/bookings", label: "Bookings", icon: CalendarCheck, ownerOnly: false },
+  { href: "/admin/customers", label: "Customers", icon: Contact, ownerOnly: false },
   { href: "/admin/blocked-slots", label: "Blocked Slots", icon: BanIcon, ownerOnly: false },
   { href: "/admin/gallery", label: "Gallery", icon: Images, ownerOnly: false },
   { href: "/admin/pricing", label: "Pricing", icon: Tag, ownerOnly: true },

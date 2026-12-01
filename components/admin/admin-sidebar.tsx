@@ -15,6 +15,7 @@ import {
   ChevronRight,
   Tag,
   Images,
+  Gift,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +25,7 @@ const navItems = [
   { href: "/admin/blocked-slots", label: "Blocked Slots", icon: BanIcon, ownerOnly: false },
   { href: "/admin/gallery", label: "Gallery", icon: Images, ownerOnly: false },
   { href: "/admin/pricing", label: "Pricing", icon: Tag, ownerOnly: true },
+  { href: "/admin/referrals", label: "Referrals", icon: Gift, ownerOnly: false },
   { href: "/admin/settings", label: "Venue Settings", icon: Settings, ownerOnly: true },
   { href: "/admin/admins", label: "Admin Accounts", icon: Users, ownerOnly: true },
 ];

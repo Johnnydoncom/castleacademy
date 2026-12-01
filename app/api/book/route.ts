@@ -10,6 +10,7 @@ import { getCustomerSession } from '@/lib/customer-auth';
 import { canonicalPricingInput, getOrCreateQuote } from '@/lib/pricing';
 import { CANCELLATION_HTML } from '@/lib/policy';
 import { MAX_DAYS, MAX_DURATION_HOURS, MAX_PARTICIPANTS, sortDays, timeToMinutes, type DaySchedule } from '@/lib/booking-schema';
+import { holdWallet, onBookingPaid, releaseWalletHold, resolveReferralForBooking } from '@/lib/referrals';
 
 const VENUE_NAME = process.env.VENUE_NAME || "Castle Academy";
 const NOTIFICATION_EMAIL = process.env.NOTIFICATION_EMAIL || "thecastleacademyspace@gmail.com";
@@ -323,8 +324,9 @@ export async function POST(req: Request) {
     data.bookingRef = reference;
 
     // Link this booking to a signed-in customer account, if any.
+    let customerSession: Awaited<ReturnType<typeof getCustomerSession>> = null;
     try {
-      const customerSession = await getCustomerSession();
+      customerSession = await getCustomerSession();
       if (customerSession) {
         await db
           .update(bookings)
@@ -332,6 +334,21 @@ export async function POST(req: Request) {
           .where(eq(bookings.reference, reference));
       }
     } catch { /* guest booking — ignore */ }
+
+    // Referral attribution. A bad, revoked or self-referral code is ignored —
+    // never a reason to refuse the booking. resolveReferralForBooking never throws.
+    if (data.referralCode) {
+      const referralCodeId = await resolveReferralForBooking(data.referralCode, {
+        customerId: customerSession ? Number(customerSession.id) : null,
+        email: String(email ?? ''),
+      });
+      if (referralCodeId) {
+        await db
+          .update(bookings)
+          .set({ referralCodeId })
+          .where(eq(bookings.id, bookingId));
+      }
+    }
 
     // ── 4. Pricing ─────────────────────────────────────────────────────────
     // Priced through the shared engine, keyed by a content hash of the booking
@@ -382,15 +399,46 @@ export async function POST(req: Request) {
       })
       .where(eq(bookings.reference, reference));
 
+    // ── 4b. Wallet part-payment ────────────────────────────────────────────
+    // Only for a signed-in customer who ticked "use my wallet". invoice_total
+    // stays the full price; Nomba is charged what is left. A wallet failure
+    // falls back to charging the full amount rather than failing the booking.
+    let walletApplied = 0;
+    if (data.useWallet === true && customerSession && vatTotal > 0) {
+      try {
+        walletApplied = await holdWallet(Number(customerSession.id), { id: bookingId, reference }, vatTotal);
+      } catch (walletErr) {
+        console.error(`[API] Wallet hold failed for ${reference} — charging full amount:`, walletErr);
+        walletApplied = 0;
+      }
+    }
+    const payable = vatTotal - walletApplied;
+    const paidByWallet = vatTotal > 0 && walletApplied > 0 && payable <= 0;
+
+    if (paidByWallet) {
+      await db
+        .update(bookings)
+        .set({
+          status: 'confirmed',
+          paymentStatus: 'paid',
+          paymentMethod: 'wallet',
+          paidAt: sql`NOW()`,
+          updatedAt: sql`NOW()`,
+        })
+        .where(eq(bookings.id, bookingId));
+      await onBookingPaid(bookingId);
+      console.log(`[API] ${reference} paid in full from wallet (₦${walletApplied})`);
+    }
+
     // ── 5. Create Nomba checkout order (synchronous) ───────────────────────
     // This ensures checkoutLink is returned to the customer immediately.
     let checkoutLink: string | null = null;
 
-    if (vatTotal > 0 && isNombaConfigured()) {
+    if (payable > 0 && isNombaConfigured()) {
       try {
         const nombaOrder = await createCheckoutOrder({
           orderReference: reference,
-          amount: vatTotal,
+          amount: payable,
           customerEmail: email,
           // Customer is redirected here after completing payment on Nomba
           callbackUrl: `${APP_URL}/booking/callback?ref=${reference}`,
@@ -412,10 +460,18 @@ export async function POST(req: Request) {
       } catch (nombaErr) {
         // Fatal if payment cannot be setup for a priced booking
         console.error('[API] Nomba checkout creation failed:', nombaErr);
+        if (walletApplied > 0) {
+          await db.update(bookings).set({ status: 'cancelled', updatedAt: sql`NOW()` }).where(eq(bookings.id, bookingId));
+          await releaseWalletHold(bookingId);
+        }
         return NextResponse.json({ success: false, error: 'Payment gateway error. Please try again later.' }, { status: 502 });
       }
-    } else if (vatTotal > 0 && !isNombaConfigured()) {
+    } else if (payable > 0 && !isNombaConfigured()) {
        console.error('[API] Nomba is not configured but booking requires payment.');
+       if (walletApplied > 0) {
+         await db.update(bookings).set({ status: 'cancelled', updatedAt: sql`NOW()` }).where(eq(bookings.id, bookingId));
+         await releaseWalletHold(bookingId);
+       }
        return NextResponse.json({ success: false, error: 'Payment gateway not configured. Please contact support.' }, { status: 500 });
     }
 
@@ -464,12 +520,14 @@ export async function POST(req: Request) {
             ${subtotal ? row("Subtotal (ex. VAT)", "₦" + subtotal.toLocaleString()) : ""}
             ${discountApplied ? row("Discount Applied", discountApplied) : ""}
             ${vatAmount ? row(`VAT (${quote.vatRate}%)`, "₦" + vatAmount.toLocaleString()) : ""}
-            ${vatTotal ? row("Total Payable (inc. VAT)", "<strong>₦" + vatTotal.toLocaleString() + "</strong>") : ""}
+            ${vatTotal ? row("Total (inc. VAT)", "<strong>₦" + vatTotal.toLocaleString() + "</strong>") : ""}
+            ${walletApplied ? row("Paid from wallet", "−₦" + walletApplied.toLocaleString()) : ""}
+            ${walletApplied ? row("Amount due", "<strong>₦" + payable.toLocaleString() + "</strong>") : ""}
             ${invoiceBreakdown ? row("Pricing Breakdown", invoiceBreakdown) : ""}
             ${checkoutLink ? row("Checkout Link", `<a href='${checkoutLink}' style='color:#c9a84c;'>View Payment Link</a>`) : ""}
             </table></td></tr>
             <tr><td style='background:#f5f3ee;padding:16px 32px;border-top:1px solid #e0e0e0;'>
-            <p style='margin:0;font-size:11px;color:#999;text-align:center;'>Automated notification from the ${VENUE_NAME} booking form. Status: PENDING — payment link ${checkoutLink ? 'sent to customer' : 'not generated (check Nomba config)'}.</p>
+            <p style='margin:0;font-size:11px;color:#999;text-align:center;'>Automated notification from the ${VENUE_NAME} booking form. Status: ${paidByWallet ? 'CONFIRMED — paid in full from the customer wallet' : `PENDING — payment link ${checkoutLink ? 'sent to customer' : 'not generated (check Nomba config)'}`}.</p>
             </td></tr>
             </table></td></tr></table></body></html>`;
 
@@ -487,12 +545,17 @@ export async function POST(req: Request) {
             const waNumber = SUPPORT_WHATSAPP.replace(/\D/g, "");
             const year = new Date().getFullYear();
 
-            const paymentSection = checkoutLink
+            const paymentSection = paidByWallet
+              ? `<div style='background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:20px;margin-bottom:20px;'>
+                  <p style='margin:0 0 8px;font-size:14px;font-weight:700;color:#166534;'>✅ Paid in full from your wallet</p>
+                  <p style='margin:0;font-size:13px;color:#166534;'>₦${walletApplied.toLocaleString()} was taken from your Castle Academy wallet. Your booking is confirmed — nothing more to pay.</p>
+                </div>`
+              : checkoutLink
               ? `<div style='background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:20px;margin-bottom:20px;'>
                   <p style='margin:0 0 8px;font-size:14px;font-weight:700;color:#166534;'>💳 Complete your payment to secure your slot</p>
-                  <p style='margin:0 0 4px;font-size:13px;color:#166534;'>Amount due: <strong>₦${vatTotal.toLocaleString()}</strong> (inc. VAT)</p>
+                  <p style='margin:0 0 4px;font-size:13px;color:#166534;'>Amount due: <strong>₦${payable.toLocaleString()}</strong> (inc. VAT${walletApplied ? `, after ₦${walletApplied.toLocaleString()} from your wallet` : ''})</p>
                   <p style='margin:0 0 16px;font-size:12px;color:#15803d;'>Your slot is soft-reserved for 6 hours. Please pay before then to confirm your booking.</p>
-                  <a href='${checkoutLink}' style='display:inline-block;background:#16a34a;color:#fff;padding:12px 28px;border-radius:50px;font-size:14px;font-weight:600;text-decoration:none;'>Pay Now — ₦${vatTotal.toLocaleString()} →</a>
+                  <a href='${checkoutLink}' style='display:inline-block;background:#16a34a;color:#fff;padding:12px 28px;border-radius:50px;font-size:14px;font-weight:600;text-decoration:none;'>Pay Now — ₦${payable.toLocaleString()} →</a>
                 </div>`
               : `<p style='margin:0 0 20px;color:#444;font-size:14px;line-height:1.7;'>Once we confirm availability, we'll send you payment instructions to your email shortly. You can also reach us directly on WhatsApp.</p>`;
 
@@ -516,7 +579,9 @@ export async function POST(req: Request) {
               ${subtotal ? row("Subtotal (ex. VAT)", "₦" + subtotal.toLocaleString()) : ""}
               ${discountApplied ? row("Discount Applied", discountApplied) : ""}
               ${vatAmount ? row(`VAT (${quote.vatRate}%)`, "₦" + vatAmount.toLocaleString()) : ""}
-              ${vatTotal ? row("Total Payable (inc. VAT)", "<strong>₦" + vatTotal.toLocaleString() + "</strong>") : ""}
+              ${vatTotal ? row("Total (inc. VAT)", "<strong>₦" + vatTotal.toLocaleString() + "</strong>") : ""}
+              ${walletApplied ? row("Paid from wallet", "−₦" + walletApplied.toLocaleString()) : ""}
+              ${walletApplied ? row("Amount due", "<strong>₦" + payable.toLocaleString() + "</strong>") : ""}
               ${invoiceBreakdown ? row("Pricing Breakdown", invoiceBreakdown) : ""}
               ${extras?.length ? row("Optional Extras", formatExtras(extras)) : ""}
               </table></td></tr></table>
@@ -551,12 +616,13 @@ export async function POST(req: Request) {
                 invoice_subtotal: subtotal,
                 invoice_vat: vatAmount,
                 invoice_total: vatTotal,
+                wallet_applied: walletApplied,
                 discount_applied: discountApplied,
                 invoice_breakdown: invoiceBreakdown,
-                status: "pending",
-                payment_status: "unpaid",
+                status: paidByWallet ? "confirmed" : "pending",
+                payment_status: paidByWallet ? "paid" : "unpaid",
                 invoice_number: null,
-                payment_method: null,
+                payment_method: paidByWallet ? "wallet" : null,
               };
               const pdf = await generateBookingPdf(invoiceBooking, "invoice");
               invoiceAttachment = [{ filename: `Invoice-${reference}.pdf`, content: pdf }];
@@ -596,7 +662,11 @@ export async function POST(req: Request) {
       message: "Booking accepted",
       // Returned synchronously so the frontend can show Pay Now immediately
       checkoutLink,
-      amount: vatTotal > 0 ? vatTotal : null,
+      // What the customer still has to pay (after any wallet part-payment).
+      amount: vatTotal > 0 ? payable : null,
+      total: vatTotal,
+      walletApplied,
+      paidByWallet,
       // Lets the client assert that what it quoted is what it charged.
       quoteId: quote.quoteId,
     });

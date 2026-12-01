@@ -31,6 +31,7 @@ export async function GET(req: Request) {
         status: bookings.status,
         paymentStatus: bookings.paymentStatus,
         invoiceTotal: bookings.invoiceTotal,
+        walletApplied: bookings.walletApplied,
         checkoutLink: bookings.checkoutLink,
         paidAt: bookings.paidAt,
       })
@@ -59,6 +60,8 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       ...row,
+      // What is still owed after any wallet part-payment.
+      amountDue: Math.max(0, Number(row.invoiceTotal ?? 0) - Number(row.walletApplied ?? 0)),
       startDate: toDateStr(row.startDate),
       endDate: toDateStr(row.endDate),
     });

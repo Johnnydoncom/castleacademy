@@ -35,6 +35,7 @@ interface Booking {
   invoice_subtotal: number | null;
   invoice_vat: number | null;
   invoice_total: number | null;
+  wallet_applied?: number | null;
   discount_applied: string | null;
   invoice_breakdown: string | null;
   checkout_link: string | null;
@@ -453,6 +454,12 @@ export function BookingsList() {
                           <InfoRow label="Total">
                             <span className="text-base font-bold text-foreground">{naira(b.invoice_total)}</span>
                           </InfoRow>
+                          {Number(b.wallet_applied) > 0 && (
+                            <>
+                              <InfoRow label="Paid from wallet">−{naira(b.wallet_applied ?? 0)}</InfoRow>
+                              <InfoRow label="Balance">{naira(Math.max(0, Number(b.invoice_total) - Number(b.wallet_applied)))}</InfoRow>
+                            </>
+                          )}
                         </div>
                         <div className="mt-3">
                           {isPaid ? (
@@ -510,7 +517,7 @@ export function BookingsList() {
                             className="rounded-full bg-emerald-600 text-white hover:bg-emerald-700 gap-1.5"
                           >
                             <CreditCard className="h-3.5 w-3.5" />
-                            Pay Now — {naira(b.invoice_total)}
+                            Pay Now — {naira(Math.max(0, Number(b.invoice_total) - Number(b.wallet_applied ?? 0)))}
                             <ExternalLink className="h-3 w-3 opacity-70" />
                           </Button>
                         </a>

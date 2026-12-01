@@ -56,6 +56,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ ref: str
       invoice_subtotal: row.invoiceSubtotal ?? null,
       invoice_vat: row.invoiceVat ?? null,
       invoice_total: row.invoiceTotal ?? null,
+      wallet_applied: row.walletApplied ?? 0,
       invoice_breakdown: (row.invoiceBreakdown as string) ?? null,
       discount_applied: (row.discountApplied as string) ?? null,
       extras: (row.extras as string[]) ?? null,

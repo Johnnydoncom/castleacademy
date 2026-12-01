@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { db } from "@/lib/db";
-import { bookings, bookingDays } from "@/lib/db/schema";
+import { bookings, bookingDays, referralCodes } from "@/lib/db/schema";
+import { onBookingCancelled, onBookingPaid } from "@/lib/referrals";
 import { eq, sql, and, like } from "drizzle-orm";
 import { cookies } from "next/headers";
 
@@ -70,6 +71,8 @@ export async function GET(req: Request) {
         payment_status: bookings.paymentStatus,
         payment_method: bookings.paymentMethod,
         invoice_total: bookings.invoiceTotal,
+        wallet_applied: bookings.walletApplied,
+        referral_code: referralCodes.code,
         invoice_subtotal: bookings.invoiceSubtotal,
         invoice_vat: bookings.invoiceVat,
         discount_applied: bookings.discountApplied,
@@ -97,6 +100,7 @@ export async function GET(req: Request) {
         notes: bookings.notes,
       })
       .from(bookings)
+      .leftJoin(referralCodes, eq(referralCodes.id, bookings.referralCodeId))
       .where(whereClause)
       .orderBy(sql`${bookings.createdAt} DESC`)
       .limit(pageSize)
@@ -188,6 +192,7 @@ export async function PATCH(req: Request) {
           updatedAt: sql`NOW()`,
         })
         .where(eq(bookings.id, Number(id)));
+      await onBookingPaid(Number(id));
       return NextResponse.json({ success: true, message: "Booking marked as paid and confirmed" });
     }
 
@@ -204,6 +209,9 @@ export async function PATCH(req: Request) {
       .update(bookings)
       .set(updates)
       .where(eq(bookings.id, Number(id)));
+
+    // Void an unpaid-out referral reward and return an unpaid wallet hold.
+    if (status === "cancelled") await onBookingCancelled(Number(id));
 
     return NextResponse.json({ success: true });
   } catch (err) {

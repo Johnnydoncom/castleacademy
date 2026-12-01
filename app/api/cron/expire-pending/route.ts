@@ -4,6 +4,7 @@ import { bookings } from "@/lib/db/schema";
 import { and, eq, or, sql } from "drizzle-orm";
 import { isOwner } from "@/lib/auth";
 import { purgeExpiredQuotes } from "@/lib/quote-store";
+import { sweepReferrals } from "@/lib/referrals";
 
 export const runtime = "nodejs";
 
@@ -65,7 +66,18 @@ async function runSweeps() {
   // ── 3. Drop stale price quotes ─────────────────────────────────────────────
   const purgedQuotes = await purgeExpiredQuotes();
 
-  return { gracePeriodExpired, pastExpired, purgedQuotes };
+  // ── 4. Referral rewards & wallet holds ─────────────────────────────────────
+  // Runs after the expiry sweeps above so holds on just-expired bookings are
+  // returned in the same run. A failure here must not fail the booking sweeps.
+  let referrals: Awaited<ReturnType<typeof sweepReferrals>> | { error: string };
+  try {
+    referrals = await sweepReferrals();
+  } catch (err) {
+    console.error("[cron/expire-pending] referral sweep failed:", err);
+    referrals = { error: String(err) };
+  }
+
+  return { gracePeriodExpired, pastExpired, purgedQuotes, referrals };
 }
 
 export async function GET(req: Request) {

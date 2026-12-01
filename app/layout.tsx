@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 import { WhatsAppFAB } from "@/components/whatsapp-fab";
+import { ReferralCapture } from "@/components/referral-capture";
 import { loadPricingConfig } from "@/lib/pricing-config-store";
 import { effectiveRates } from "@/lib/pricing-config";
 import { naira } from "@/lib/format-money";
@@ -91,6 +92,7 @@ export default function RootLayout({
       <body>
         {children}
         <WhatsAppFAB />
+        <ReferralCapture />
         <Toaster position="top-center" richColors />
       </body>
     </html>

@@ -424,6 +424,16 @@ export function BookingsTable() {
                               ₦{b.invoice_total.toLocaleString()}
                             </span>
                           )}
+                          {Number(b.wallet_applied) > 0 && (
+                            <span className="text-[10px] font-medium text-amber-700">
+                              ₦{Number(b.wallet_applied).toLocaleString()} from wallet
+                            </span>
+                          )}
+                          {b.referral_code && (
+                            <span className="text-[10px] font-medium text-blue-700" title="Referral code used">
+                              Ref: {b.referral_code}
+                            </span>
+                          )}
                           {b.paid_at && (
                             <span className="text-[10px] text-muted-foreground/60">
                               {formatPaidAt(b.paid_at)}

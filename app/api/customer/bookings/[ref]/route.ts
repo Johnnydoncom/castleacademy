@@ -5,6 +5,8 @@ import { eq, and, or, ne, sql } from "drizzle-orm";
 import { getCustomerSession } from "@/lib/customer-auth";
 import { resendInvoiceEmail, resendReceiptEmail, notifyAdminReschedule } from "@/lib/mailer";
 import { createCheckoutOrder } from "@/lib/nomba";
+import { onBookingCancelled } from "@/lib/referrals";
+import { amountDue } from "@/lib/referral-rules";
 import type { InvoiceBooking } from "@/lib/invoice";
 
 const REF_RE = /^CA-\d{8}-[A-F0-9]{6}$/;
@@ -80,9 +82,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
         return NextResponse.json({ error: "Booking has no invoice total. Please contact support." }, { status: 400 });
       }
 
+      // Charge only what the wallet did not cover.
+      const payable = amountDue(booking.invoiceTotal, booking.walletApplied);
+      if (payable <= 0) {
+        return NextResponse.json({ error: "Nothing left to pay on this booking. Please contact support." }, { status: 409 });
+      }
       const nombaOrder = await createCheckoutOrder({
         orderReference: ref + "-" + Date.now(),
-        amount: Number(booking.invoiceTotal),
+        amount: payable,
         customerEmail: booking.email,
         callbackUrl: `${APP_URL}/booking/callback?ref=${ref}`,
       });
@@ -122,6 +129,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ ref: st
         .update(bookings)
         .set({ status: "cancelled", updatedAt: sql`NOW()` })
         .where(eq(bookings.reference, ref));
+      // Unpaid booking → any wallet balance it held goes straight back.
+      await onBookingCancelled(booking.id);
 
       return NextResponse.json({ success: true, message: "Booking cancelled." });
     }
